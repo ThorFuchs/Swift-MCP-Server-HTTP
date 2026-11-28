@@ -58,3 +58,76 @@ failure. Expected archive core-a22b2-http-*.tar.gz, outcome
 PASS_SCOPED_A22B2_HTTP_REGRESSION; release_gate NOT_EVALUATED.
 Review original return archive before accepting. No change to either
 main, no new dependencies, workflow changes, tag or release decision.
+
+
+## Native external regression acceptance — 2026-11-28 CET
+
+Original maintainer archive `core-a22b2-http-67u9qp9_.tar.gz`,
+294,808 bytes, SHA-256
+`9d392879bd473fee09244fd91583b138408148ef68e0bd4eec414064e6bb4f98`.
+Read directly without extracting or executing archive members: 859 unique
+members, 542 regular files. Native Darwin arm64/macOS 27.3, Apple Swift
+6.4.2, Node 24.22.3, npm 11.19.1. Provenance identifies exact runner
+`f54ec48d182edd355b5715083d0278e8f36a42a3`, B3 HTTP `c99b65a9ee7879187e6d67e9771b8daa30115502`, Core
+`d3a0bdcceaca43dd7dc8d05762524928b3293ee4` with qualified tree
+`0e48f0d522a45115f7acfa6b38c45d0742ffa082`. Runner and Core tree
+identities independently matched against GitHub. All 40 stage exits
+zero, runner exit 0, outcome PASS_SCOPED_A22B2_HTTP_REGRESSION,
+release_gate NOT_EVALUATED.
+
+Independently reopened accepted A2.2b.1 archive
+`core-a22b1-http-fdle_dql.tar.gz` (SHA-256
+`85ebc483851f19f6a471c2f26ba17ff52c1ea1d1f91abcb9f506716e2c488613`).
+Compared raw checks.json inventory and every (leg, scenario, check ID,
+name, status) multiset: exactly identical across all 180 scenarios,
+no missing or unexpected scenario. All warning/skip IDs, names and
+messages identical. 53 server scenarios per mode (37 required, 10 Tasks,
+3 Skills, 3 pending diagnostics); 37 client per mode (32 required,
+5 supplements). Debug server 241 SUCCESS / 1 WARNING / 1 SKIPPED;
+Release server 242 SUCCESS / 1 SKIPPED; each client 399 SUCCESS /
+378 INFO / 2 SKIPPED. Total 1,281 SUCCESS, 756 INFO, one historical
+WARNING, six historical SKIPPED, zero FAILURE. All 82 referee process
+exits zero. The historical Debug prompt list-changed SHOULD warning
+and the old Tasks notification and legacy initialization skips are
+not counted as successes or newly waived. Pending diagnostics and
+extensions remain distinct from required scenarios.
+
+18 Python receipt controls + 12 Node wire controls + 7 inventory
+controls + 6 admission controls = 43. Both raw consumer logs have
+three successful bundle summaries 3+7+33, exact same 43 passing
+function inventory as A2.2b.1, seven parameterized functions
+(2+2+9+33+3+4+9 cases), hence 98 cases per mode, 196 total.
+Both admission legs have all 14 exact verdict/callback markers,
+identical actual peer request/offered-frame records to predecessor,
+peer joined and no errors, zero process exit, 28 cases total.
+Both archived overlay bytes match predecessor and SHA-256 receipts
+(72862b634f36d4e204b533d66cb42995c509b40f1023d4808ed4225ab05e814b).
+Offered frames are not independent proof every frame reached the
+receiver.
+
+Independently checked both N3.2 receipts: prompt ACK/event ID 13,
+tool ACK/event ID 14, exact filters, add exactly test_dynamic_prompt
+and test_dynamic_tool with other catalog unchanged, two streams closed,
+post-close listings and zero fixture exit. Four fixture stderr
+shutdown receipts (official server and N3.2, both modes) report
+started=2 joined=2 active=0. Diagnostic mutation times from wire
+receipts: Debug 5115.158 / 5210.486 ms, Release 470.649 / 475.623 ms;
+not a performance benchmark. Historical Debug referee warning remains
+consistent with prior opening-window limitation.
+
+All 29 pin records compared to predecessor: only swift-mcp-server
+changes. Root/fixture before/resolved/after maps match exact expected
+pins; three lock pairs byte-identical and independently SHA-256
+rehashed against archived input map. Twelve eight-input hash maps
+identical, eleven status records exactly the four expected disposable
+manifest/lock edits, eleven pairs of actual Core clean SHA/tree receipts
+(22 records) match candidate. No new warning category versus accepted
+predecessor in inspected logs (8 existing unused swift-service-lifecycle
+diagnostics, 8 unnecessary-try/effect marker lines, 74 Node DEP0190
+notices). Runtime referee/binary provenance is based on native runner
+receipts; binary bytes and original referee bundle not archived, not
+independently rehashed here.
+
+**External gate PASS.** This is a scoped regression, not general HTTP
+ownership, provider teardown, aggregate resource bound, AMD64 or final
+release proof. No source/pin change on either production main.
