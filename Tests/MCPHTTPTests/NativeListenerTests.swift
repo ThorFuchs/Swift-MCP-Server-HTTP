@@ -487,11 +487,26 @@ private func exerciseStalledHTTPWriter(_ lifetime: StalledHTTPProviderLifetime) 
             let socket = try HTTPTestSocket(address)
             try socket.request(rpcHTTP(method:"tools/call",params:#""name":"wait","arguments":{},"#),method:"tools/call")
             try await waitHTTP { entered.count == 1 }
+            // No provider frame exists yet. The bounded deferral must open SSE
+            // and write a keepalive before the client closes its response stream.
+            let opened = String(decoding:try await socket.receive(until:": keepalive\n\n"),as:UTF8.self)
+            #expect(opened.contains("HTTP/1.1 200"))
+            #expect(opened.lowercased().contains("content-type: text/event-stream"))
             socket.closeSocket()
-            do { try await waitHTTP({ cancelled.count == 1 },milliseconds:1000) }
+            do { try await waitHTTP({ cancelled.count == 1 },milliseconds:2500) }
             catch { await transport.shutdown(); throw error }
             #expect(cancelled.count == 1)
         }
+        }
+    }
+
+    @Test func nativeHTTPSSEFastMethodNotFoundPreserves404BeforeDeferredCommit() async throws {
+        try await withHTTP(httpCore(),mode:.sse) { address,_ in
+            let response = try await curlHTTP(address,data:rpcHTTP(method:"custom/missing"),headers:["Mcp-Method: custom/missing"])
+            #expect(response.exit == 0 && response.status == 404)
+            #expect(response.headers.lowercased().contains("content-type: application/json"))
+            #expect(!response.headers.lowercased().contains("text/event-stream"))
+            #expect(try codeHTTP(response) == -32601)
         }
     }
 
@@ -801,14 +816,16 @@ private func exerciseStalledHTTPWriter(_ lifetime: StalledHTTPProviderLifetime) 
             return try parseHTTP(#"{"resultType":"complete","content":[]}"#)
         }
         let core = try await httpCore(tools: [tool])
-        try await withHTTP(core, connections: 1) { address,transport in
+        try await withHTTP(core, mode: .sse, connections: 1) { address,transport in
             do {
                 for expected in 1...8 {
                     let socket = try HTTPTestSocket(address)
                     try socket.request(rpcHTTP(method: "tools/call", id: expected, params: #""name":"wait","arguments":{},"#), method: "tools/call")
                     try await waitHTTP { entered.count == expected }
-                    socket.closeSocket() // Normal FIN; no linger/RST or speculative response head.
-                    try await waitHTTP({ cancelled.count == expected }, milliseconds: 1000)
+                    // Close the established SSE response; write-side keepalive detects it.
+                    _ = try await socket.receive(until: ": keepalive\n\n")
+                    socket.closeSocket()
+                    try await waitHTTP({ cancelled.count == expected }, milliseconds: 2500)
                     try await waitHTTP {
                         let state = await core.activity
                         return state.active == 0 && state.queued == 0 && state.requests == 0 && state.bufferedBytes == 0
@@ -855,7 +872,7 @@ private func exerciseStalledHTTPWriter(_ lifetime: StalledHTTPProviderLifetime) 
                 client.terminate() // Only this owned subprocess; TLS is already authenticated.
                 let status = try await completion
                 #expect(status != 0)
-                try await waitHTTP({ cancelled.count == 1 }, milliseconds: 1000)
+                try await waitHTTP({ cancelled.count == 1 }, milliseconds: 2500)
             } catch {
                 if client.isRunning { client.terminate() }
                 await transport.shutdown()

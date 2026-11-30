@@ -93,3 +93,31 @@ Compare the exact HTTP SHA, actual dependency revisions, OS build, Swift and SDK
 before comparing timings. A focused pass on both hosts qualifies these lifecycle
 cases. A release decision additionally requires the full checks and resolution
 of the separately tracked dependency/release blockers.
+
+
+## Conservative macOS 27 disconnect qualification (H1.4)
+
+The ordinary H1.3 tests used the official SwiftNIO 2.105.2 tag containing
+PR #3783. To prove that the HTTP implementation does not depend on that patch,
+the research-only CI job checks out the exact 2.105.2 revision and applies
+`git revert --no-commit a7d4e6b50c9be24d3a55f1a50e6e52bfc1d683d5`
+only inside the disposable `.build/checkouts/swift-nio`. It verifies
+the exact four-file revert, keeps all other 2.105.2 changes and pins intact,
+runs the upstream TCP saturation regression and the HTTP test suite in
+Debug and Release. No upstream repository, package lock, or donor branch is
+modified. Evidence remains on the Studio under
+`$HOME/MCP-HTTP-CI-Evidence`.
+
+Manual execution from an exact clean candidate checkout:
+
+```bash
+bash Scripts/qualify-conservative-macos27.sh \
+  "$HOME/MCP-HTTP-CI-Evidence" \
+  "$(git rev-parse HEAD)"
+```
+
+This runner is intentionally macOS 27 ARM64 / Swift 6.4.2 only. It is not
+a Linux runtime claim, a SwiftNIO release, or permission to merge. The
+official dependency pin remains 2.105.2 until upstream publishes a reviewed
+release containing the revert; H1.3's historical patched-NIO evidence is
+retained separately.

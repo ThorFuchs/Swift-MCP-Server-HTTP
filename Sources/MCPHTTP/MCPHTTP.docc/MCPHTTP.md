@@ -13,10 +13,19 @@ acknowledged writers. Shutdown stops this listener and drains its own streams;
 parent cancellation joins accepted handlers. Connection, header, body, work and I/O
 ceilings remain independent. There are no legacy sessions, GET streams or replay logs.
 
-Prompt peer cancellation before the first head is qualified on macOS27 with the
-approved one-file NIO candidate. Each consuming host currently declares that local
-candidate explicitly; inheriting the server package's local edge alone was not reliable.
-Public packaging requires an approved upstream fix. The native consumer exercises TLS,
+For SSE responses, a bounded first-frame grace preserves fast HTTP error statuses.
+If a provider remains silent, the server opens the SSE response and writes an
+immediate keepalive; a failed write then fails the mailbox and cancels/joins the
+request producer without relying on Darwin early-EOF selector events. The
+`subscriptions/listen` method always uses SSE. JSON mode remains a one-shot
+response and does not expose stream-close cancellation.
+
+The current SwiftNIO 2.105.2 pin still contains upstream
+[PR #3783](https://github.com/apple/swift-nio/pull/3783). H1.4 tests this
+transport strategy against the exact 2.105.2 checkout with only that PR
+reverted in a disposable local dependency workspace. The official pin is
+unchanged pending an upstream release containing the revert; no public
+no-patch release qualification is claimed yet. The native consumer exercises TLS,
 Host rejection, injected authorization and joined shutdown through this actual API.
 
 ## Topics
