@@ -20,11 +20,14 @@ including 25 `auth/*` scenarios (discovery, client identity, code flow, `iss`, s
 
 ## Known issues
 
-- SwiftNIO 2.105.2 is the minimum required version: it contains the early EOF fix for
-  macOS TCP connections ([apple/swift-nio#3783](https://github.com/apple/swift-nio/pull/3783)).
-  The three native disconnect tests are mandatory, not known-issue allowances.
-  See [HTTP #12](https://github.com/ThorFuchs/Swift-MCP-Server-HTTP/issues/12)
-  for the independent release qualification; the earlier diagnostic proof is not a release result.
+- The current SwiftNIO 2.105.2 pin contains [apple/swift-nio#3783](https://github.com/apple/swift-nio/pull/3783),
+  whose macOS 27 TCP early-EOF behaviour is being reassessed upstream. The HTTP
+  transport is being independently qualified with that exact change reverted in
+  a disposable dependency checkout; no dependency downgrade or upstream mutation
+  is used. See [H1.4](Docs/Release/H1.4_CONSERVATIVE_MACOS27.md). The SSE path uses
+  a bounded response-start grace and write-side keepalives; JSON mode remains a
+  one-shot response. Do not treat the H1.3 result against patched NIO as evidence
+  for the conservative path.
 - `swift-http-server` is pinned to a revision (pre-release dependency).
 
 ## Third-party directory listing

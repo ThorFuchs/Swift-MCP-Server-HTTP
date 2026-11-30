@@ -80,3 +80,28 @@ already completed.
 Use explicit state barriers for ordering. Time limits bound test completion;
 they should not decide whether the provider is still running. Build executable
 consumers and run the native failure cases in both Debug and Release.
+
+
+## Conservative Darwin SSE disconnect path (H1.4 candidate)
+
+On Darwin without early-EOF selector delivery, the HTTP/1.1 connection monitor
+cannot by itself observe a peer FIN while the request task is not reading.
+The MCP transport therefore does not depend on that signal for SSE cancellation.
+
+For `responseMode: .sse` and the mandatory `subscriptions/listen` stream, the
+handler waits up to `min(ioMilliseconds / 2, 500ms)` for the first bounded
+response frame. Fast protocol/dispatch failures retain their HTTP status and
+JSON body. If the producer is still silent at the deadline, the handler commits
+a 200 SSE head and the writer immediately sends an SSE comment keepalive. A
+failed keepalive write fails the mailbox; structured task scope then cancels and
+joins the producer. Subsequent quiet-stream keepalives are capped at one second.
+
+This is write-side detection of a full peer disconnect, not detection of a
+TCP half-close that leaves the response direction usable. JSON mode is a
+one-shot response and has no SSE stream-close cancellation signal. Clients
+requiring transport cancellation for long-running work must use SSE; the
+server always uses SSE for `subscriptions/listen`.
+
+The separate initial response-head write deadline gap described above remains
+open. H1.4 does not claim to solve static-response or arbitrary blocked-head
+writes.

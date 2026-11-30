@@ -15,6 +15,10 @@ public actor HTTPTransport {
         case loopbackDevelopment(VerifiedPrincipal)
         case protectedResource(any HTTPAccessPolicy, NIOHTTPServerConfiguration.TransportSecurity.TLSCredentials)
     }
+    /// JSON is a one-shot response. SSE is a cancellable response stream.
+    /// A quiet SSE request commits after a bounded first-frame grace period,
+    /// then sends a keepalive so write failure can cancel the provider without
+    /// depending on Darwin early-EOF selector notifications.
     public enum ResponseMode: Sendable { case json, sse }
     public struct Configuration: Sendable {
         public let host: String, port: Int, admission: HTTPAdmission, authority: AuthorityPolicy
@@ -249,14 +253,29 @@ private struct MCPHTTPRequestHandler: HTTPServerRequestHandler {
                     async let producer:Void = produce(server:server,ticket:ticket,mailbox:mailbox,streaming:streaming,validate:validation,validateEnvelope:envelopeValidation,validateScopes:scopes,mirror:mirror)
                     async let cancelled:Void = monitor(mailbox)
                     do {
-                        if let first = try await mailbox.next() {
-                            var head = HTTPResponse(status:.init(code:first.status))
-                            head.headerFields[.contentType] = streaming && first.status == 200 ? "text/event-stream" : "application/json"
+                        let first:HTTPResponseMailbox.Frame?
+                        let deferred:Bool
+                        if streaming {
+                            let initial = try await firstFrameOrDeferral(mailbox)
+                            first = initial.frame
+                            deferred = initial.deferred
+                        } else {
+                            first = try await mailbox.next()
+                            deferred = false
+                        }
+                        if first != nil || deferred {
+                            // Fast protocol/dispatch failures retain their HTTP status.
+                            // Only a quiet request crossing the bounded deferral commits
+                            // a 200 SSE stream before its first frame.
+                            let status = first?.status ?? 200
+                            let responseStreaming = streaming && status == 200
+                            var head = HTTPResponse(status:.init(code:status))
+                            head.headerFields[.contentType] = responseStreaming ? "text/event-stream" : "application/json"
                             head.headerFields[.cacheControl] = "no-store"
-                            if streaming && first.status == 200 { head.headerFields[HTTPField.Name("X-Accel-Buffering")!] = "no" }
+                            if responseStreaming { head.headerFields[HTTPField.Name("X-Accel-Buffering")!] = "no" }
                             let writer = try await sender.take()!.send(head)
                             let outputWriter = HTTPStreamWriter(writer)
-                            async let output:Void = outputWriter.write(first:first,streaming:streaming && first.status == 200,mailbox:mailbox,maximumBytes:server.configuration.resultBytes,ioMilliseconds:configuration.ioMilliseconds,maximumTicks:Int(server.configuration.deadlineMilliseconds / 10 + 2))
+                            async let output:Void = outputWriter.write(first:first,streaming:responseStreaming,mailbox:mailbox,maximumBytes:server.configuration.resultBytes,ioMilliseconds:configuration.ioMilliseconds,maximumTicks:Int(server.configuration.deadlineMilliseconds / 10 + 2))
                             try await mailbox.waitForCompletion()
                             try await output
                         }
@@ -299,6 +318,22 @@ private struct MCPHTTPRequestHandler: HTTPServerRequestHandler {
             defer { group.cancelAll() }
             guard let principal = try await group.next() else { throw CoreFailure.disconnected }
             return principal
+        }
+    }
+    /// Let bounded protocol/dispatch failures establish their HTTP status before
+    /// committing an SSE 200. If a valid provider is still silent, open the stream
+    /// and let its first keepalive detect a full peer disconnect.
+    private func firstFrameOrDeferral(_ mailbox:HTTPResponseMailbox) async throws -> (frame:HTTPResponseMailbox.Frame?, deferred:Bool) {
+        let delay = max(10, min(configuration.ioMilliseconds / 2, 500))
+        let deadline = ContinuousClock.now.advanced(by:.milliseconds(delay))
+        while true {
+            switch try await mailbox.poll() {
+            case .frame(let frame): return (frame,false)
+            case .finished: return (nil,false)
+            case .waiting:
+                guard ContinuousClock.now < deadline else { return (nil,true) }
+                try await Task.sleep(for:.milliseconds(10))
+            }
         }
     }
     private func produce(server:Server,ticket:AdmittedIngress,mailbox:HTTPResponseMailbox,streaming:Bool,

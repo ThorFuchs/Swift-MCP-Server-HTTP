@@ -73,7 +73,7 @@ actor HTTPResponseMailbox {
         try await withCheckedThrowingContinuation { (c:CheckedContinuation<Void, any Error>) in completion = c }
     }
     func finish() { ended = true; let c = reader; reader = nil; c?.resume(returning:nil) }
-    func fail() { failed = true; let c = completion; completion = nil; c?.resume(throwing:CoreFailure.disconnected); ended = true; frame = nil; let r = reader; reader = nil; let w = writer; writer = nil
+    func fail() { failed = true; writeStarted = nil; let c = completion; completion = nil; c?.resume(throwing:CoreFailure.disconnected); ended = true; frame = nil; let r = reader; reader = nil; let w = writer; writer = nil
         r?.resume(throwing:CoreFailure.disconnected); w?.resume(throwing:CoreFailure.disconnected) }
     // A cancellation handler cannot await an actor. This synchronous signal
     // wakes its owned task via an AsyncStream; see HTTPMailboxCancellation below.
@@ -108,20 +108,33 @@ extension HTTPStaticResponse {
 actor HTTPStreamWriter {
     private var writer:NIOHTTPServer.ResponseSender.Writer?
     init(_ writer:consuming sending NIOHTTPServer.ResponseSender.Writer) { self.writer = consume writer }
-    func write(first:HTTPResponseMailbox.Frame,streaming:Bool,mailbox:HTTPResponseMailbox,maximumBytes:Int,ioMilliseconds:Int64,maximumTicks:Int) async throws {
+    func write(first:HTTPResponseMailbox.Frame?,streaming:Bool,mailbox:HTTPResponseMailbox,maximumBytes:Int,ioMilliseconds:Int64,maximumTicks:Int) async throws {
         guard let owned = writer.take() else { throw CoreFailure.duplicate }
+        guard first != nil || streaming else { throw CoreFailure.invalidOutput }
         var writer = owned
-        var current:HTTPResponseMailbox.Frame? = first
+        var current = first
         var ticks = maximumTicks
-        let heartbeat = Duration.milliseconds(max(10,min(ioMilliseconds / 2,10_000)))
+        // Bound write-side peer detection to one second on quiet streams. A
+        // deferred SSE response sends its first keepalive immediately.
+        let heartbeat = Duration.milliseconds(max(10,min(ioMilliseconds / 2,1_000)))
         var nextHeartbeat = ContinuousClock.now.advanced(by:heartbeat)
         do {
-            while let frame = current {
-                try Task.checkCancellation()
-                var bytes = UniqueArray<UInt8>(copying:streaming ? try SSEFrame.message(Array(frame.bytes),maximumBytes:maximumBytes+8) : Array(frame.bytes))
+            if current == nil {
+                var comment = UniqueArray<UInt8>(copying:SSEFrame.keepalive())
                 await mailbox.beginWrite()
-                try await writer.write(buffer:&bytes)
-                await mailbox.acknowledge()
+                try await writer.write(buffer:&comment)
+                await mailbox.endWrite()
+                nextHeartbeat = ContinuousClock.now.advanced(by:heartbeat)
+            }
+            while true {
+                if let frame = current {
+                    try Task.checkCancellation()
+                    var bytes = UniqueArray<UInt8>(copying:streaming ? try SSEFrame.message(Array(frame.bytes),maximumBytes:maximumBytes+8) : Array(frame.bytes))
+                    await mailbox.beginWrite()
+                    try await writer.write(buffer:&bytes)
+                    await mailbox.acknowledge()
+                }
+                current = nil
                 if streaming {
                     waiting: while true {
                         try Task.checkCancellation()
@@ -138,8 +151,12 @@ actor HTTPStreamWriter {
                             try await Task.sleep(for:.milliseconds(10))
                         }
                     }
-                } else { current = try await mailbox.next() }
-                if !streaming && current != nil { throw CoreFailure.invalidOutput }
+                    if current == nil { break }
+                } else {
+                    let next = try await mailbox.next()
+                    guard next == nil else { throw CoreFailure.invalidOutput }
+                    break
+                }
             }
             await mailbox.beginWrite()
             var end = UniqueArray<UInt8>()
