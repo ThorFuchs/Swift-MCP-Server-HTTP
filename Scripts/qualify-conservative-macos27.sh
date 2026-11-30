@@ -5,6 +5,7 @@ set -euo pipefail
 umask 077
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
 PARENT="${1:?usage: qualify-conservative-macos27.sh EVIDENCE_PARENT EXPECTED_HTTP_SHA}"
 EXPECTED_HTTP_SHA="${2:?expected HTTP commit SHA required}"
 REVERT_COMMIT="a7d4e6b50c9be24d3a55f1a50e6e52bfc1d683d5"
@@ -45,7 +46,7 @@ verify_nio_revert() {
     local nio="$ROOT/.build/checkouts/swift-nio"
     [[ "$(git -C "$nio" rev-parse HEAD)" == "$NIO_TAG_SHA" ]]
     local changed
-    changed="$(git -C "$nio" diff --name-only | LC_ALL=C sort)"
+    changed="$(git -C "$nio" diff HEAD --name-only | LC_ALL=C sort)"
     local expected
     expected="$(printf '%s\n' \
       Sources/NIOPosix/BaseSocketChannel.swift \
@@ -56,7 +57,7 @@ verify_nio_revert() {
     grep -Eq 'return false[[:space:]]+// rdar://53656794' "$nio/Sources/NIOPosix/SelectorGeneric.swift"
     ! grep -Fq 'if #available(macOS 27, *)' "$nio/Sources/NIOPosix/SelectorGeneric.swift"
     ! grep -Fq 'isEarlyEOFDeliveryWorkingForSocketAddress' "$nio/Sources/NIOPosix/BaseSocketChannel.swift"
-    git -C "$nio" diff --check
+    git -C "$nio" diff HEAD --check
 }
 
 {
@@ -75,6 +76,7 @@ verify_nio_revert() {
 [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]]
 [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 27 ]]
 swift --version | grep -Eq 'Swift version 6\.4\.2([[:space:]]|$)'
+xcodebuild -version | grep -Eq '^Xcode 27\.2([[:space:]]|$)'
 
 cp "$ROOT/Package.resolved" "$EVIDENCE/Package.resolved.before"
 run resolve-root swift package resolve
@@ -105,13 +107,15 @@ git -C "$NIO" merge-base --is-ancestor "$REVERT_COMMIT" HEAD
 [[ -z "$(git -C "$NIO" status --porcelain)" ]]
 run revert-swift-nio-pr3783 git -C "$NIO" revert --no-commit "$REVERT_COMMIT"
 verify_nio_revert
-git -C "$NIO" diff --binary > "$EVIDENCE/swift-nio-pr3783-revert.patch"
+git -C "$NIO" diff HEAD --binary > "$EVIDENCE/swift-nio-pr3783-revert.patch"
 shasum -a 256 "$EVIDENCE/swift-nio-pr3783-revert.patch" > "$EVIDENCE/swift-nio-pr3783-revert.sha256"
-git -C "$NIO" diff --stat > "$EVIDENCE/swift-nio-pr3783-revert.stat"
+git -C "$NIO" diff HEAD --stat > "$EVIDENCE/swift-nio-pr3783-revert.stat"
 printf '%s\n' "$NIO_TAG_SHA" > "$EVIDENCE/swift-nio-head.txt"
 
 run nio-debug-tcp-saturation swift test --package-path "$NIO" --filter testLotsOfWritesWhilstOtherSideNotReading -j 2
+grep -Fq "Test Case '-[NIOPosixTests.StreamChannelTest testLotsOfWritesWhilstOtherSideNotReading]' passed" "$EVIDENCE/nio-debug-tcp-saturation.log"
 run nio-release-tcp-saturation swift test --package-path "$NIO" -c release --filter testLotsOfWritesWhilstOtherSideNotReading -j 2
+grep -Fq "Test Case '-[NIOPosixTests.StreamChannelTest testLotsOfWritesWhilstOtherSideNotReading]' passed" "$EVIDENCE/nio-release-tcp-saturation.log"
 verify_nio_revert
 
 for configuration in debug release; do
@@ -121,6 +125,11 @@ for configuration in debug release; do
         verify_nio_revert
     done
     run "http-sdk-$configuration" swift test --force-resolved-versions -c "$configuration" -j 2
+    grep -Eq "Test run with [1-9][0-9]* tests in" "$EVIDENCE/http-sdk-$configuration.log"
+    if grep -qi "known issue" "$EVIDENCE/http-sdk-$configuration.log"; then
+        echo "Known-issue result is not admissible" >&2
+        exit 1
+    fi
     verify_nio_revert
 done
 
