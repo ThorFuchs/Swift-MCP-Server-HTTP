@@ -1,5 +1,10 @@
 # Swift-MCP-Server-HTTP
 
+> [!IMPORTANT]
+> **This repository is archived and no longer maintained.** Use the official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) for MCP clients and
+> servers in Swift. [Swift-MCP-Extensions](https://github.com/ThorFuchs/Swift-MCP-Extensions) and
+> [Swift-MCPFS](https://github.com/ThorFuchs/Swift-MCPFS) build on it.
+
 Streamable HTTP transport (`MCPHTTP`) and bearer authorization (`MCPHTTPAuthorization`) for
 [Swift-MCP-Server](https://github.com/ThorFuchs/Swift-MCP-Server) (MCP 2026-07-28, macOS 27+, Swift 6.4),
 plus the client side: `MCPHTTPClient` (Streamable HTTP for `MCPClient`) and
